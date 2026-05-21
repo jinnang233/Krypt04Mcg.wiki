@@ -1,6 +1,6 @@
 # 配置说明
 
-ObscuraLink-MC 使用 Cloth AutoConfig。
+Krypt04Mcg 使用 Cloth AutoConfig。
 
 配置项：
 
@@ -51,11 +51,7 @@ aeadAlgorithm
 
 ## receiveRegexMode / receiveRegex
 
-用于更严格地识别 ObscuraLink fragment。
+用于更严格地识别 Krypt04Mcg fragment。
 
-默认前缀识别已经足够：
-
-```text
-[OBSCURA]
-```
+默认前缀识别已经足够。
 
