@@ -11,7 +11,7 @@
 
 ## 禁止项
 
-ObscuraLink 不使用：
+ObscuraLink-MC 不使用：
 
 - AES/ECB
 - Java ObjectOutputStream
@@ -68,4 +68,4 @@ AAD 覆盖：
 - Minecraft 服务器、代理或插件可能修改或过滤聊天内容。
 - Classic McEliece 数据较大，短消息会产生较高协议开销。
 - 当前 session packet 结构已预留，但 PSK-only session 消息尚未作为默认发送路径启用。
-
+- 不适用于高安全性需求，代码未经审计。
