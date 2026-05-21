@@ -1,6 +1,6 @@
-# ObscuraLink Wiki
+# ObscuraLink-MC Wiki
 
-ObscuraLink 是一个 Minecraft Fabric 客户端 Mod，用普通聊天频道传输后量子加密聊天数据。
+ObscuraLink-MC是一个 Minecraft Fabric 客户端 Mod，用普通聊天频道传输后量子加密聊天数据。
 
 它的核心目标是：
 
