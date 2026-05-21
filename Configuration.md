@@ -1,6 +1,6 @@
 # 配置说明
 
-ObscuraLink 使用 Cloth AutoConfig。
+ObscuraLink-MC 使用 Cloth AutoConfig。
 
 配置项：
 
