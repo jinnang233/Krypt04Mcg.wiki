@@ -2,10 +2,10 @@
 
 ## 存储目录
 
-ObscuraLink-MC 使用以下目录：
+Krypt04Mcg 使用以下目录：
 
 ```text
-config/obscuralink/
+config/krypt04mcg/
   keys/
     private/
     public/
@@ -17,7 +17,7 @@ config/obscuralink/
 
 ## 自动生成密钥
 
-首次启动客户端时，ObscuraLink-MC 会自动生成：
+首次启动客户端时，Krypt04Mcg 会自动生成：
 
 - CMCE KEM 密钥对
 - Falcon-512 签名密钥对
@@ -53,7 +53,7 @@ TOFU 是 Trust On First Use。
 规则：
 
 - 第一次导入某玩家公钥时自动信任。
-- 如果之后同名玩家公钥变化，ObscuraLink-MC 会拒绝静默覆盖。
+- 如果之后同名玩家公钥变化，Krypt04Mcg 会拒绝静默覆盖。
 - 如果确实需要更换公钥，应手动检查并删除旧公钥文件。
 
 ## 指纹核对
