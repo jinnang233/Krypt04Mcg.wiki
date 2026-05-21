@@ -2,7 +2,7 @@
 
 ## 存储目录
 
-ObscuraLink 使用以下目录：
+ObscuraLink-MC 使用以下目录：
 
 ```text
 config/obscuralink/
@@ -17,7 +17,7 @@ config/obscuralink/
 
 ## 自动生成密钥
 
-首次启动客户端时，ObscuraLink 会自动生成：
+首次启动客户端时，ObscuraLink-MC 会自动生成：
 
 - CMCE KEM 密钥对
 - Falcon-512 签名密钥对
