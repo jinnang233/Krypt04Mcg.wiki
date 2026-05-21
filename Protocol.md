@@ -1,6 +1,6 @@
 # 协议设计
 
-ObscuraLink 不使用 Java Serializable，也不把 JSON 作为默认聊天传输结构。
+ObscuraLink-MC 不使用 Java Serializable，也不把 JSON 作为默认聊天传输结构。
 
 消息流程：
 
