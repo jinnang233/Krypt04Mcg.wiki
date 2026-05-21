@@ -10,7 +10,7 @@
 - Fabric API
 - Cloth Config
 
-ObscuraLink 会将 Bouncy Castle 加密库打包进 Mod jar。
+ObscuraLink-MC 会将 Bouncy Castle 加密库打包进 Mod jar。
 
 ## 本地构建
 
