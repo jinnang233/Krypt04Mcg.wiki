@@ -1,6 +1,6 @@
-# ObscuraLink-MC Wiki
+# Krypt04Mcg Wiki
 
-ObscuraLink-MC是一个 Minecraft Fabric 客户端 Mod，用普通聊天频道传输后量子加密聊天数据。
+Krypt04Mcg是一个 Minecraft Fabric 客户端 Mod，用普通聊天频道传输后量子加密聊天数据。
 
 它的核心目标是：
 
