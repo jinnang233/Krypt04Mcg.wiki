@@ -10,7 +10,7 @@
 - Fabric API
 - Cloth Config
 
-ObscuraLink-MC 会将 Bouncy Castle 加密库打包进 Mod jar。
+Krypt04Mcg 会将 Bouncy Castle 加密库打包进 Mod jar。
 
 ## 本地构建
 
@@ -24,7 +24,7 @@ gradle build
 build/libs/
 ```
 
-安装时把 ObscuraLink jar 放入 Minecraft 的 `mods` 目录，同时确保 Fabric API 和 Cloth Config 已安装。
+安装时把 Krypt04Mcg jar 放入 Minecraft 的 `mods` 目录，同时确保 Fabric API 和 Cloth Config 已安装。
 
 ## 本地运行客户端
 
