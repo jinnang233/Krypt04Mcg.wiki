@@ -1,6 +1,6 @@
 # 协议设计
 
-ObscuraLink-MC 不使用 Java Serializable，也不把 JSON 作为默认聊天传输结构。
+Krypt04Mcg 不使用 Java Serializable，也不把 JSON 作为默认聊天传输结构。
 
 消息流程：
 
@@ -60,7 +60,7 @@ bytes signature
 发送到聊天框的文本格式为：
 
 ```text
-[OBSCURA] <messageIdHex> <index> <total> <payload>
+[Krypt04Mcg] <messageIdHex> <index> <total> <payload>
 ```
 
 其中：
