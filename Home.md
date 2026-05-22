@@ -25,8 +25,8 @@ Krypt04Mcg是一个 Minecraft Fabric 客户端 Mod，用普通聊天频道传输
 
 ## 当前支持版本
 
-- Minecraft Java: `1.21.8`
-- Fabric Loader: `0.16.14+`
-- Fabric API: `0.134.0+1.21.8`
-- Java: `21+`
+- Minecraft Java: `26.1.2`
+- Fabric Loader: `0.19.2`
+- Fabric API: `0.149.0+26.1.2`
+- Java: `25`
 
