@@ -11,19 +11,19 @@
 推送 `v*` 标签：
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.6.0
+git push origin v0.6.0
 ```
 
 Actions 会：
 
 1. Checkout 仓库。
-2. 设置 Java 21。
-3. 设置 Gradle 8.14.3。
+2. 设置 Java 25。
+3. 设置 Gradle 9.5.1。
 4. 运行 `gradle build --no-daemon`。
 5. 收集 `build/libs/*.jar`。
 6. 创建 GitHub Release。
-7. 上传非 sources、非 dev 的 jar。
+7. 上传非 dev 的 jar。
 
 ## 手动发布
 
@@ -32,7 +32,7 @@ Actions 会：
 手动构建会生成 prerelease，标签名类似：
 
 ```text
-manual-<run_number>
+snapshot-YYYYMMDD-HHMMSS
 ```
 
 ## 发布前检查
