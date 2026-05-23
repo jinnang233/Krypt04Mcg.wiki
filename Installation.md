@@ -37,8 +37,8 @@ gradle runClient
 仓库配置了自动构建发布流程。推送 `v*` 标签会触发正式 Release：
 
 ```bash
-git tag v0.6.0
-git push origin v0.6.0
+git tag v0.7.2
+git push origin v0.7.2
 ```
 
 也可以在 GitHub Actions 页面手动触发构建。
