@@ -2,244 +2,333 @@
 
 [← 返回主页](Home)
 
-> 本页对应 **Krypt04Mcg 0.19.0** 当前源码。公开入口主要位于 `dev.krypt04mcg.api`。
+> 本页对应 **Krypt04Mcg 0.23.2** 当前源码。公开入口位于 `dev.krypt04mcg.api`。本页描述的是 0.23.2 raw encrypted channel API，而不是 0.18/0.19 的旧 Reliable Data API。
 
-Krypt04Mcg 从 0.18.0 起不再只有聊天命令，还提供给其他客户端 Mod 使用的可靠字节数组传输；0.19.0 再加入可复用认证 Session 和 `KryptSocket` 字节流。
+> [!IMPORTANT]
+> **Breaking change：** `DataTransfer`、`TransferResult`、DATA/ACK/NACK envelope、completion receipt、应用层 retransmission，以及旧 `krypt04mcg:data` / `krypt04mcg:file_share` payload 已经移除。旧 Wiki 中关于 `DELIVERED / TIMEOUT / BACKPRESSURE` 的说明不再适用于当前代码。
 
 ## 前置条件
 
-双方客户端都需要：
+公开数据 / stream API 要求：
 
-1. 安装兼容版本 Krypt04Mcg；
-2. 导入并信任对方公钥；
-3. 设置 `enableDataApi=true`；
-4. 所在服务器 Relay 支持 `krypt04mcg:data`；
-5. 调用发送类 API 时位于 Minecraft client thread。
+1. 双方客户端安装兼容版本 Krypt04Mcg；
+2. 双方都已经导入对方当前公钥，且没有把对方标记为 `DISTRUSTED`；
+3. 普通 Mod API 设置 `enableDataApi=true`；
+4. 服务器 Relay 正确声明并转发 `krypt04mcg_stream:control` 和双方共同支持的 raw data slots；
+5. `connect(...)`、打开 stream、listener/control 生命周期调用发生在 Minecraft client thread。
 
-`krypt04mcg:data` **独立于** `chatSendMode` 和文件分享开关；没有聊天 fallback。
+文件分享是特殊内部 channel：它使用同一套 raw stream transport，但是否允许由 `enableFileSending` / `enableFileReceiving` 控制，不要求 `enableDataApi=true`。文件分享命令本身仍要求 `chatSendMode=CUSTOM_PAYLOAD`。
 
-## Reliable Data API（0.18.0+）
+## Minecraft 通道
 
-最小示例：
+`apiChannelCount` 默认 `16`，范围 `1..256`。客户端启动时预注册：
+
+```text
+krypt04mcg_stream:control
+krypt04mcg_stream:data/0
+krypt04mcg_stream:data/1
+...
+krypt04mcg_stream:data/(n-1)
+```
+
+修改 `apiChannelCount` 后必须重启，因为 Minecraft payload type 在初始化时注册。
+
+### `krypt04mcg_stream:control`
+
+`ControlPayload.Kind` 当前有：
+
+```text
+EXCHANGE
+OPEN
+ASSIGNED
+READY
+END
+RESET
+ABORT
+```
+
+control payload 包含：
+
+```text
+kind
+peer
+stream UUID
+slot
+application channel
+sessionId
+sequence
+body <= 30000 bytes
+```
+
+`EXCHANGE` 的 body 是现有 `SESSION_EXCHANGE` 加密包；其余客户端控制消息使用从 API Session 派生的 HMAC-SHA256 tag。`ASSIGNED` 和 `ABORT` 是 Relay 生命周期通知。
+
+### `krypt04mcg_stream:data/N`
+
+每个 raw data payload 只有：
+
+```text
+XChaCha20-Poly1305 ciphertext || 16-byte tag
+```
+
+明确 **没有**：
+
+- sender / receiver
+- application channel
+- stream UUID
+- 显式 sequence
+- 显式 nonce
+- inner length
+- Base64 / JSON
+- fragment ID
+- per-record ACK / NACK
+
+Minecraft Custom Payload 本身提供有序、可靠传输和 record boundary；Krypt04Mcg 只把该 boundary 当 AEAD record boundary。
+
+每条 record 最多 `16 KiB` 明文。nonce 为 24 字节，由 stream UUID 与方向本地隐式 record counter 构造；counter 不在 data channel 上传输。
+
+## 最小 Socket 示例
 
 ```java
 import dev.krypt04mcg.api.Krypt04McgApi;
-import dev.krypt04mcg.api.DataTransfer;
+import dev.krypt04mcg.api.KryptSocket;
 
-Krypt04McgApi.registerReceiver("example:sync", (sender, bytes) -> {
-    // sender 是经过认证的玩家名；bytes 由你的 Mod 自己解释。
+Krypt04McgApi.registerSocketReceiver("example:stream", socket -> {
+    // listener 在 Minecraft client thread 执行。
+    // read() 可能阻塞，因此把读取交给你自己的后台 executor。
+    executor.execute(() -> {
+        try {
+            byte[] bytes = socket.getInputStream().readAllBytes();
+            // 这里得到认证后的完整字节流；再按你的应用协议解析。
+        } catch (java.io.IOException failure) {
+            // reset / auth failure / truncation / timeout / disconnect 等。
+        }
+    });
+
+    // 本端没有数据要回写：半关闭输出；输入仍可继续读到认证 EOF。
+    socket.close();
 });
 
-DataTransfer transfer = Krypt04McgApi.send(
-        "Alice",
-        "example:sync",
-        new byte[] {0, (byte) 0xff}
-);
+KryptSocket socket = Krypt04McgApi.connect("Bob", "example:stream");
 
-transfer.whenComplete(result -> {
-    System.out.println(result.status());
-});
+// 发送方应跨 tick 保存 socket + bytes + offset，并根据容量推进。
+int count = Math.min(socket.writableBytes(), bytes.length - offset);
+if (count > 0) {
+    socket.getOutputStream().write(bytes, offset, count);
+    offset += count;
+}
+if (offset == bytes.length) {
+    socket.close(); // queued bytes 发完后再发送认证 END
+}
 ```
 
-也可以：
+## `Krypt04McgApi`
+
+### 建立 Session handle
 
 ```java
-Krypt04McgApi.send("example:sync", bytes);
+KryptSession session = Krypt04McgApi.connect("Bob");
 ```
 
-此时接收者来自配置中的 `apiReceiver`。
+`connect(player)` 只返回本地 handle；它不会暴露 session secret。
 
-### Receiver 注册
+```java
+session.peer();
+session.isReady();
+session.sessionId();
+session.ready();
+session.send("example:channel", bytes);
+session.close();
+```
 
-两种 overload 都可用：
+语义：
+
+- `ready()`：等待本地 API Session 交换完成。
+- `isReady()`：当前 handle 是否仍有效且 exchange 已成功。
+- `sessionId()`：仅 ready 时返回当前 ID，否则 `null`。
+- `send(...)`：convenience one-shot stream；即使 Session 尚未 ready，也可先排入 bounded channel pool。
+- `close()`：只关闭这个本地 API connection handle 并取消它的 queued sends；不会清除聊天 Session。
+
+### 打开全双工 stream
+
+```java
+KryptSocket socket = Krypt04McgApi.connect("Bob", "example:stream");
+```
+
+application channel 必须匹配：
+
+```regex
+[A-Za-z0-9_.:-]{1,256}
+```
+
+### 注册 Socket listener
+
+```java
+Krypt04McgApi.registerSocketReceiver("example:stream", socket -> {
+    // client-thread callback
+});
+
+Krypt04McgApi.unregisterSocketReceiver("example:stream");
+```
+
+同一个 channel 如果同时存在 socket receiver 和 byte receiver，**socket receiver 优先**。
+
+### Convenience `send`
+
+```java
+Krypt04McgApi.send("Bob", "example:event", bytes);
+Krypt04McgApi.send("example:event", bytes); // peer 来自 apiReceiver
+```
+
+当前 `send(...)`：
+
+- 返回 `void`；
+- 内部打开一个 stream、写入 bytes、然后 half-close output；
+- 单次 bytes 不能超过 `KryptSocket.MAX_BUFFERED_BYTES = 1 MiB`；更大的数据应自己使用 `KryptSocket` 分批写；
+- **没有 delivery receipt**，也没有“对方持久化成功”的语义。
+
+### Byte receiver
+
+```java
+Krypt04McgApi.registerReceiver("example:event", (sender, bytes) -> {
+    // client-thread callback
+});
+```
+
+也有单参数 overload：
 
 ```java
 registerReceiver(String channel, Consumer<byte[]> receiver)
 registerReceiver(String channel, BiConsumer<String, byte[]> receiver)
+unregisterReceiver(String channel)
 ```
-
-同一个 channel 后注册者替换前一个。注册可以发生在 client mod 初始化阶段。
-
-应用层 `byte[]` 对 Krypt04Mcg 是 opaque data；Mod 本身不会替你定义序列化格式。
-
-### DataTransfer 结果
-
-| 状态 | 含义 |
-| --- | --- |
-| `DELIVERED` | 收到目标端认证 ACK，且远端 receiver 正常返回 |
-| `REJECTED` | 远端认证 NACK：未知 channel、receiver 抛异常或容量不足 |
-| `TIMEOUT` | 在重试 / deadline 内未收到确认；**不代表一定没送达** |
-| `BACKPRESSURE` | 本地队列数量、字节预算或单消息大小超限，未排队 |
-| `DISABLED` | API 关闭，或等待过程中被关闭 |
-| `DISCONNECTED` | Relay / transport 不可用或连接关闭 |
-| `FAILED` | 密钥缺失 / 改变 / 不信任、加密失败或本地 payload 发送失败 |
-
-`transferId()` 是稳定 UUID。`completion()` 提供只读 `CompletionStage<TransferResult>`；`whenComplete(...)` 也可直接挂回调。
 
 > [!WARNING]
-> `DELIVERED` 的语义是“远端 receiver 正常返回并回 ACK”，**不是**“远端已经持久化到磁盘”或“业务事务已经提交”。需要事务语义时，上层 Mod 应自己设计业务 ID、幂等和持久化。
+> 当前 byte receiver 收到的是 **stream portion**，不是“完整的一条应用消息”。底层每次解密一个 raw record 就可能调用一次 callback。不要假设一次 `send(bytes)` 必然对应一次 receiver callback。需要消息边界、长度、类型、请求/响应或事务语义时，请使用 `KryptSocket` 并定义自己的 framing。
 
-## Reliable Data 的边界与重试
+## `KryptSocket` 线程与生命周期
 
-当前实现的主要限制：
-
-- 最多 `16` 个 pending transfer
-- queued input 总预算 `16 MiB`
-- 单条应用数据最多 `10 MiB`
-- encrypted envelope 上限 `16 MiB`
-- transport 最多 `2048` 个 fragment
-- 每 client tick 最多发送 `4` 个约 12000 字符的 fragment
-- 最后一片发出后等待 ACK `65 秒`
-- 最多 `3` 次完整尝试
-- 从 enqueue 起总 deadline `4 分钟`
-- 接收端最多保留 `1024` 个 outcome 用于连接内去重 / 重发原 ACK/NACK
-
-重试会换新的 assembly ID，但保留同一个 transfer UUID 和已经生成的认证加密包。
-
-这提供的是 **bounded retry + deduplication**，不是跨重连 / 跨重启的 durable exactly-once。
-
-## 线程模型
-
-- `send` / `connect` / `session.send` / `session.close`：应在 Minecraft client thread 调用。
-- 加密、签名、验签、解密和分片准备：使用单个后台 worker。
-- receiver callback 和 transfer completion：回到 client thread。
-- 回调应快速返回，不能阻塞等待网络结果。
-- `KryptSocket` 的 `InputStream.read(...)` **可能阻塞**，绝不能放在 client thread。
-
-## Session API（0.19.0）
+公开属性：
 
 ```java
-import dev.krypt04mcg.api.Krypt04McgApi;
-import dev.krypt04mcg.api.KryptSession;
-
-KryptSession session = Krypt04McgApi.connect("Alice");
-
-session.send("mymod:data", bytes).whenComplete(result -> {
-    System.out.println(result.status());
-});
-
-session.ready().whenComplete((connected, error) -> {
-    if (error == null) {
-        System.out.println(connected.sessionId());
-    }
-});
+peer()
+channel()
+streamId()
+getInputStream()
+getOutputStream()
+isClosed()
+isFailed()
+outputEnded()
+writableBytes()
+close()
 ```
 
-`connect` 会：
+关键规则：
 
-- 优先复用仍有效、身份绑定仍匹配的 `/exchange` Session；
-- 否则通过 reliable `krypt04mcg:data` transport 自动发起同一套认证 exchange；
-- 不暴露 session secret；
-- 返回 handle，不阻塞等待握手。
+- `InputStream.read(...)` **可能阻塞**，绝不能在 Minecraft client thread 上等待。
+- `OutputStream.write(...)` 只是把复制后的字节放入本地 bounded queue；本身不等待网络。
+- 每个方向的 buffer 上限都是 **1 MiB**。
+- 写入长度如果超过当前剩余容量，会抛 `IOException("Stream backpressure")`，不会部分写入。
+- `writableBytes()` 只是瞬时容量查询，不会“预留”空间；多个 producer 必须自己串行化“检查 + 写入”。
+- `close()` 是 **half-close output**：等已排队字节发完，再发送认证 `END`；input 仍保持可读。
+- `InputStream.close()` 会让整个 stream fail / reset，而不是普通 half-close input。
+- 成功结束要求双方完成方向性的认证 EOF；掉 record、错误 tag、RESET、ABORT 或 disconnect 都不能伪装成成功 EOF。
 
-`ready()` 成功只说明本地会话建立完成，不是持续在线探测。每次发送仍重新检查 trust、密钥身份、过期和 session epoch。
+## 容量、调度与超时
 
-### Session 与聊天共享什么
+当前代码中的主要边界：
 
-Session API 与聊天 `/exchange` 共享主 session ID / secret 和轮换策略：
+| 项目 | 当前值 |
+| --- | ---: |
+| `apiChannelCount` | 默认 `16`，范围 `1..256` |
+| 同时活动 stream | 最多等于 channel pool 大小 |
+| API connections | 最多 `64` |
+| 每方向 `KryptSocket` buffer | `1 MiB` |
+| 单个 raw record 明文 | `16 KiB` |
+| raw record AEAD tag | `16 bytes` |
+| 每 client tick 全局发送预算 | `4` 个 raw records |
+| connection / allocation / stream idle timeout | `60 s` |
+| control body | 最多 `30000 bytes` |
+| convenience `send` | 最多 `1 MiB` |
 
-- `sessionTtlMinutes`
-- `maxMessagesPerSession`
-- `rotateAfterBytes`
+活动 stream 的调度会轮转，避免固定让第一个 stream 永久占用每 tick 的 4-record 预算。
 
-API 数据也计入共享使用预算；ACK/NACK receipt 不计入 payload 字节预算。
+## API Session 与聊天 Session 的关系
 
-API 为 data domain 再通过 HKDF-SHA256 派生独立 32-byte key：
+0.23.2 在 Loader 初始化时为 Mod API 创建独立：
 
 ```text
-salt = sessionId
-info = "krypt04mcg data session v1"
+accounts/<uuid>/stream-api/
 ```
 
-因此 API ciphertext 与普通聊天 Session ciphertext 不是同一个密钥域。
+并使用独立的 `SessionService` / `SessionHandshakeService`。
 
-### API sequence
+因此：
 
-0.19.0 的 Session Data 使用 protocol-v4 `SESSION_MESSAGE`：
+- API 可以复用 **API 自己**已经存在且未过期的 Session；
+- 不会直接拿聊天 `/k04m exchange` 的 Session record 当 stream Session；
+- API exchange 不应轮换聊天 Session；
+- 身份仍然复用同一套长期 KEM / 签名公钥与 trust state。
 
-- DATA 使用偶数 wire sequence
-- receipt 使用奇数 wire sequence
-- 收发计数器分别持久化在加密 session record 中
-- retry 重用原始已认证 packet 与 sequence，不重新占用 sequence
-- 旧包在重启后也会被持久化 receive counter 拒绝
+API exchange 使用现有签名 KEM handshake machinery，并固定以 `ChaCha20-Poly1305` 作为该 handshake 的 envelope AEAD 参数；真正 raw data record **固定使用 XChaCha20-Poly1305**，与聊天 `aeadAlgorithm` 配置无关。
 
-这仍然不能替代应用级数据库事务。
+## Stream 密钥与认证
 
-## Stream API / KryptSocket
+`ChannelCrypto` 从 API Session secret 通过 Bouncy Castle HKDF-SHA256 派生不同用途的 32-byte keys，并绑定：
 
-公开 API：
+- session ID
+- stream UUID
+- slot
+- application channel
+- 方向（local → peer / peer → local）
+- data / control purpose
 
-```java
-Krypt04McgApi.registerSocketReceiver("mymod:test", socket -> {
-    // 回调在 client thread；如需 read，请交给 worker。
-});
+raw data 使用 Bouncy Castle `XChaCha20Poly1305`。stream UUID + 方向本地 record counter 形成 24-byte nonce；AAD 绑定 `krypt04mcg_stream/v1`、session / stream / slot / application channel context。
 
-try (KryptSocket socket = Krypt04McgApi.connect("Alice", "mymod:test")) {
-    socket.getOutputStream().write(bytes);
-}
-```
+这使跨 stream、跨 slot、跨 application channel、跨方向替换或乱序通常表现为认证失败，而不是被当作另一条合法数据。
 
-`KryptSocket` 在 Session API 上增加有序、全双工 byte stream。当前内部帧类型：
+## Relay 最小合约
+
+当前仓库 **不包含服务器 Relay 实现**。兼容 Relay 至少需要：
+
+1. 从真实 Minecraft connection 得到 source player，不能相信客户端声明的 source；
+2. 只解析 `krypt04mcg_stream:control`，raw data slot 应原样转发；
+3. OPEN 初始使用 `slot=-1`，Relay 选择双方都注册的空闲 slot；
+4. 给 opener 发送 `ASSIGNED`，再把 OPEN 用选定 slot 转发给 peer；
+5. peer 验证 OPEN 后发送认证 `READY`；
+6. READY 前、非分配双方、错误 slot 的 raw data 必须拒绝；
+7. `END` 是认证 EOF，`RESET` 是 peer failure，`ABORT` 是 Relay failure；ABORT 绝不能当作 EOF；
+8. 双向 END、RESET、disconnect 或 timeout 后释放 slot；
+9. 保持 control / data 转发顺序，并对 allocation / traffic 做有界限制。
+
+## 文件分享与 API
+
+文件分享内部注册 socket receiver：
 
 ```text
-OPEN
-DATA
-ACK
-CLOSE
-RESET
+krypt04mcg_file:stream
 ```
 
-每个 stream 有随机 UUID。
-
-### Stream 边界
-
-当前源码常量：
-
-- 单个 DATA chunk 最大 `16 KiB`
-- 最多 `4` 个 chunk in-flight
-- 本地 queued output 最大 `1 MiB`
-- 写入不会为了背压阻塞 client thread；超过预算会抛 `IOException`
-- `InputStream.read(...)` 可阻塞，应放在 worker
-
-Stream frame 本身通过 reliable Session API 发送，所以仍继承：
-
-- 认证 Session 加密
-- Relay 路由
-- Data API 的 retry / transport ACK/NACK
-- trust / session epoch 检查
-
-流自己的 ACK 与 Data API transport ACK 是两层不同机制：前者推进 byte-stream window，后者确认一个底层可靠 transfer。
-
-`close()` 会先排空已排队并被确认的数据，再发送 CLOSE；远端 CLOSE 后 read 返回 `-1`。畸形、乱序或超容量输入会触发 RESET，后续读取抛 `IOException`。
-
-同一个逻辑 channel 最多注册一个 socket receiver；新注册会覆盖旧 listener。
-
-## Relay 要求
-
-服务器只需透明转发已有：
+`FileStreamCodec` 在加密 byte stream 内编码：
 
 ```text
+modified-UTF filename
+int fileSize
+file bytes
+EOF
+```
+
+文件最大 `10 MiB`。文件名和内容都位于加密 stream 内。接收端只有在完整 stream + 认证 EOF 成功后才产生用户确认提示；用户接受时再次检查 identity / trust，然后保存到 `received-files`。文件不会自动打开或执行。
+
+## 兼容性提示
+
+依赖旧 0.18/0.19 API 的第三方 Mod 必须修改代码并重新编译。尤其需要删除或替换：
+
+```text
+DataTransfer
+TransferResult
+DELIVERED / REJECTED / TIMEOUT / BACKPRESSURE
 krypt04mcg:data
+krypt04mcg:file_share
 ```
 
-当前外层 relay 字段仍是：
-
-```text
-writeUtf(peer, 16)
-writeUtf(fragment, 12100)
-writeVarInt(1)
-```
-
-C2S 的 `peer` 是目标玩家；Relay 在 S2C 时必须把该字段替换为 **从服务器连接认证得到的真实发送者名**，不能信任客户端自报 sender。
-
-应用级 channel（如 `example:sync`、`mymod:test`）在加密 envelope 内，不是 Minecraft Custom Payload channel；Relay 不需要解析应用数据。
-
-## 版本兼容
-
-- Reliable Data sender / ACK/NACK：双方建议 `0.18.0+`。
-- Session API：双方必须 `0.19.0+`。
-- Stream API：应按当前 0.19.0 实现两端同时部署。
-- 0.18 把 `send` 从 `void` 改成 `DataTransfer`，虽然忽略返回值的源码调用形式仍相似，但 JVM 方法签名变化，依赖 Mod 应重新编译并声明所需 Krypt04Mcg 版本。
-
-> [!NOTE]
-> 当前 `README.md` 的 Session API 章节末尾仍残留一句 “Stream/socket APIs remain deferred”，但同一份 0.19.0 源码已经包含公开的 `KryptSocket`、`registerSocketReceiver`、`connect(player, channel)` 和 `KryptStreamRegistry` 实现。本 Wiki 以实际源码为准，将 Stream API 视为当前已实现功能。
+当前 API 的核心契约是 **bounded authenticated byte stream**，不是消息队列，也不提供 exactly-once、delivery receipt、数据库事务或远端持久化保证。
