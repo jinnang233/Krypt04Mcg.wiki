@@ -2,7 +2,7 @@
 
 [← 返回主页](Home)
 
-> 本页对应 **Krypt04Mcg 0.23.2** 当前源码。公开入口位于 `dev.krypt04mcg.api`。本页描述的是 0.23.2 raw encrypted channel API，而不是 0.18/0.19 的旧 Reliable Data API。
+> 本页按 **Krypt04Mcg 0.29.0** 的公开 API 文档核对。0.28/0.29 的聊天 HUD 与大分片修改**未更改此流式 API 的 wire format**。公开入口位于 `dev.krypt04mcg.api`。本页描述的是 0.29.0 raw encrypted channel API，而不是 0.18/0.19 的旧 Reliable Data API。
 
 > [!IMPORTANT]
 > **Breaking change：** `DataTransfer`、`TransferResult`、DATA/ACK/NACK envelope、completion receipt、应用层 retransmission，以及旧 `krypt04mcg:data` / `krypt04mcg:file_share` payload 已经移除。旧 Wiki 中关于 `DELIVERED / TIMEOUT / BACKPRESSURE` 的说明不再适用于当前代码。
@@ -254,7 +254,7 @@ close()
 
 ## API Session 与聊天 Session 的关系
 
-0.23.2 在 Loader 初始化时为 Mod API 创建独立：
+当前 Loader 初始化时为 Mod API 创建独立：
 
 ```text
 accounts/<uuid>/stream-api/
@@ -317,7 +317,7 @@ file bytes
 EOF
 ```
 
-文件最大 `10 MiB`。文件名和内容都位于加密 stream 内。接收端只有在完整 stream + 认证 EOF 成功后才产生用户确认提示；用户接受时再次检查 identity / trust，然后保存到 `received-files`。文件不会自动打开或执行。
+文件最大 `10 MiB`。文件名和内容都位于加密 stream 内。**内置文件接收从接纳到完整数据及认证 EOF 有固定 2 分钟总时限，任何成功收到的字节都不能续期**；这不同于通用 `KryptSocket` 的 60 秒空闲时限。接收端只有在完整 stream + 认证 EOF 成功后才产生用户确认提示；用户接受时再次检查 identity / trust，然后保存到 `received-files`。文件不会自动打开或执行。
 
 ## 兼容性提示
 
@@ -332,3 +332,7 @@ krypt04mcg:file_share
 ```
 
 当前 API 的核心契约是 **bounded authenticated byte stream**，不是消息队列，也不提供 exactly-once、delivery receipt、数据库事务或远端持久化保证。
+
+## 0.29.0 升级说明
+
+0.28.0 的 HUD 只显示聊天分片进度，不对 `KryptSocket` 字节流提供进度事件。0.29.0 的 256 KiB / 2048 聊天片段限制不会提高单个 Raw API record 的 16 KiB 明文容量、每方向 1 MiB 缓冲或 control body 30,000 bytes 限制；文件和数据流应用仍须自行定义 framing 与接收上限。参见 [升级指南](升级指南)。

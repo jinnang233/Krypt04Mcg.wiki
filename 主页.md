@@ -1,6 +1,6 @@
 # Krypt04Mcg Wiki
 
-> 本 Wiki 按 **Krypt04Mcg 0.23.2** 的 `main` 源码重新整理，更新于 **2026-10-05**。内容以当前源码、`gradle.properties`、`README.md`、`SECURITY_REVIEW.md`、配置、命令和公开 API 实现为准；若 README 与源码有冲突，以源码为准。
+> 本 Wiki 按 **Krypt04Mcg 0.29.0** 的 `main` 源码重新整理，更新于 **2026-10-09**。内容以当前源码、`gradle.properties`、`README.md`、`SECURITY_REVIEW.md`、配置、命令和公开 API 实现为准；若 README 与源码有冲突，以源码为准。
 
 > [!WARNING]
 > **Krypt04Mcg 是实验性项目，不是经过独立安全审计的成熟通信工具。** 项目大量使用 AI 辅助开发，协议、密码学封装、密钥存储、网络行为、跨 Loader 兼容和依赖配置都可能仍有缺陷。不要用它保护敏感、重要、生产、监管或高价值数据。
@@ -16,35 +16,38 @@ Krypt04Mcg（Krypt04Msg，意为 “Crypto for Minecraft message”）同时提�
 - 临时 KEM 会话交换：`/k04m exchange`
 - 会话内 AEAD 消息：`/k04m etell`
 - 本地群组与逐成员加密发送：`/k04m gtell`
-- 公钥导入、导出、TOFU、人工指纹验证和不信任标记
-- 自动聊天分片、乱序重组、重复片段处理、超时清理和重放检测
+- 公钥导入、导出、TOFU、人工指纹验证和不信任标记；Fabric / NeoForge 均提供图形密钥管理器
+- 最高 256 KiB 完整加密聊天包、2,048 个分片、乱序重组、超时清理和重放检测
 - `CHAT`、`SERVER_COMMAND`、`CUSTOM_PAYLOAD` 三种聊天传输模式
-- 可选加密聊天 GUI，默认按 **K** 打开
+- 可选加密聊天 GUI，默认按 **K** 打开；发送和接收进度以 HUD 条显示
 - 可选本地会话历史
 - `CUSTOM_PAYLOAD` 下的在线公钥分享
 - 通过 **Raw encrypted channel API / `KryptSocket`** 的加密文件传输
 - 给其他客户端 Mod 使用的 `KryptSession`、`KryptSocket`、`send` / receiver API
+- 可配置的 PQC 与经典算法混合 KEM / 混合签名（包括 BC 原生 composite 套件）
 
 > [!IMPORTANT]
-> **0.23.2 的 Mod API 与旧 0.18/0.19 Wiki 不兼容。** 旧 `DataTransfer`、`TransferResult`、DATA/ACK/NACK envelope、重传/完成回执，以及 `krypt04mcg:data`、`krypt04mcg:file_share` 通道已经移除。当前实现改为控制通道 + 预注册原始数据槽。
+> **自 0.23.2 起，Mod API 已与旧 0.18/0.19 实现不兼容。** 旧 `DataTransfer`、`TransferResult`、DATA/ACK/NACK envelope、重传/完成回执，以及 `krypt04mcg:data`、`krypt04mcg:file_share` 通道已经移除。当前实现改为控制通道 + 预注册原始数据槽。
 
 ## 当前目标环境
 
 | 组件 | 当前配置 |
 | --- | --- |
-| Krypt04Mcg | `0.23.2` |
+| Krypt04Mcg | `0.29.0` |
 | Minecraft Java | `26.3` |
 | Fabric Loader | `0.19.5` |
-| Fabric API | `0.161.0+26.3` |
-| NeoForge | `26.3.0.16-beta` |
+| Fabric API | `0.162.0+26.3` |
+| NeoForge | `26.3.0.57-beta` |
 | Java | `25` |
-| Fabric Loom | `1.17.20` |
-| Gradle | `9.5.1`（CI / wrapper 目标） |
-| Bouncy Castle | `1.85.2` |
+| Fabric Loom | `1.18.2` |
+| Gradle | `9.8.0`（CI / wrapper 目标） |
+| Bouncy Castle | `1.86` |
 | Cloth Config | `26.3.159` |
 | Mod Menu | `21.0.0` |
 
-Fabric 与 NeoForge 的 Cloth Config 都是可选集成；没有 Cloth Config 时 Mod 仍能启动。Fabric 侧还可配合 Mod Menu 打开设置界面。
+Fabric 与 NeoForge 的 Cloth Config 都是可选集成；没有 Cloth Config 时 Mod 仍能以代码默认配置启动。Fabric 侧还可配合 Mod Menu 打开设置界面。
+
+**当前默认算法**：长期和临时 KEM 为 `ML-KEM-768+X25519`，签名为 Bouncy Castle 原生 composite `MLDSA65-Ed25519-SHA512`，聊天 AEAD 为 `AES-256-GCM`。已有密钥不会因为升级或修改配置而自动重新生成。
 
 ## 最短聊天使用流程
 
@@ -73,7 +76,7 @@ Fabric 与 NeoForge 的 Cloth Config 都是可选集成；没有 Cloth Config �
 /k04m etell Bob 这条消息走会话密钥
 ```
 
-也可以按 **K** 打开加密聊天面板。
+也可以按 **K** 打开加密聊天面板；运行 `/k04m key` 或 `/k04m key gui` 打开密钥管理器。新的图形管理器可以浏览导入身份、复制指纹、导入/导出、验证、删除与重新生成密钥；密钥管理快捷键需在控制设置里自行绑定。
 
 ## 聊天消息的四种核心路径
 
@@ -86,7 +89,7 @@ Fabric 与 NeoForge 的 Cloth Config 都是可选集成；没有 Cloth Config �
 
 `etell` 不为每条消息重新做后量子签名；身份来自已签名的会话交换，后续由 AEAD、`sessionId` 和单调序号保护。
 
-## 0.23.2：Raw encrypted channel API
+## Raw encrypted channel API（0.29.0）
 
 当前公开 Mod API 不再使用“可靠 transfer + ACK/NACK + 再在上面套 Stream”的多层设计，而是直接把 Minecraft 的可靠、有序 Custom Payload 作为 **AEAD record transport**。
 
@@ -117,6 +120,15 @@ krypt04mcg_file:stream
 
 旧 `krypt04mcg:file_share` 已移除；在线公钥分享仍使用 `krypt04mcg:public_key`。
 
+## 0.29.0 新变化速览
+
+- **传输进度 HUD**（自 0.28.0）：游戏与加密聊天 GUI 右上方分别显示最多两条发送、两条接收进度，包含对象、比例、分片数与排队/传输/验证/完成/失败等状态；完成结果约 3 秒后消失。`showProgress` 与 `showReceiveProgress` 分别控制。**发送完成仅表示本机向传输层提交完毕，不是对方收到/解密的回执**；接收完成则需要解密、认证、新鲜度与重放检查成功。文件流与 Raw API 不显示这些聊天进度条。
+- **更大聊天包**（0.29.0）：最多 **262,144 bytes（256 KiB）** 完整加密二进制包、**2,048** 片。默认 180 字符 payload 时，极限约 1,942 片。原始聊天/命令模式至少 1 秒一片；如排队与发送时间可能超过固定的两分钟接收期限，客户端会为该批次选择可用的自定义载荷通道并以 50 ms 发送；无可用通道则在发送前报错，而非无限排队。接收端时限不延长。
+- **升级兼容**：双方客户端更新到 0.29.0；如使用 [Krypt04mcg-plugin](https://github.com/jinnang233/Krypt04mcg-plugin) Relay，应更新到 1.9.0 并把现有配置的 `max-fragments-per-message` 设为 `2048`。老客户端不支持四位分片索引。Relay 已移除聚合/每玩家/完成 outbox 的文本字符配额，仍保留数量、时限与带宽约束；更大的并发消息可能使用更多内存。
+- **本地文件防护与安全修复**：群组、已发送分片缓存、重放历史增加符号链接拒绝与所有者权限检查；内置文件接收最多两分钟（包含认证 EOF）。这些是针对性修复，**不等于独立安全审计或真实服务器压力验证**。
+
+详细操作见 [升级指南](升级指南)、[配置说明](配置说明) 与 [故障排查](故障排查)。
+
 ## 它保护什么，不保护什么
 
 Krypt04Mcg 的目标是让 Minecraft 传输层不直接承载应用明文，并检查篡改、错误接收方、部分重放和密钥替换等情况。但它 **不隐藏通信元数据**：服务器通常仍能知道通信双方、时间、数据量和使用的 payload 通道；旁观者在聊天模式下还可能看到密文片段。
@@ -143,6 +155,7 @@ Krypt04Mcg 的目标是让 Minecraft 传输层不直接承载应用明文，并�
 - [安全设计](安全设计)
 - [故障排查](故障排查)
 - [发布流程](发布流程)
+- [升级指南（0.29.0）](升级指南)
 
 ## 相关源码入口
 
@@ -154,7 +167,7 @@ Krypt04Mcg 的目标是让 Minecraft 传输层不直接承载应用明文，并�
 - `SessionHandshakeService` / `SessionService`：认证会话交换和会话状态
 - `KeyStoreService` / `KeyTrustService`：公钥与信任关系
 - `SensitiveFileStore`：本地敏感数据加密
-- `DataTransferService`：0.23.2 raw stream 的连接、slot、生命周期与调度
+- `DataTransferService`：当前 raw stream 的连接、slot、生命周期与调度
 - `ChannelCrypto`：stream HKDF、XChaCha20-Poly1305、控制消息认证
 - `RawChannelPayload` / `ControlPayload`：当前 Relay wire contract
 - `Krypt04McgApi` / `KryptSession` / `KryptSocket`：公开 Mod API
